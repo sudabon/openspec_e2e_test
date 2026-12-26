@@ -412,6 +412,28 @@ function markerBlock(indent) {
 }
 
 /**
+ * 0.2.0〜0.3.0 の移行は、旧形式のマーカー内にあった独立した設定(OpenSpec が書く skillsScope: など)を
+ * `context: |` とマーカーの間に押し込み、YAML として読めない config.yaml を作っていた。
+ * その設定を context の後ろへ出す。該当しなければ null を返す。
+ */
+function liftStrayKeys(lines) {
+  const context = findTopLevelKey(lines, 'context');
+  const marker = findMarkerRange(lines);
+  if (!context || !/^\|[-+]?$/.test(context.value) || !marker || marker.indent === '') return null;
+  const from = lines.findIndex((l, i) => i > context.index && i < marker.start && /^\S/.test(l));
+  if (from === -1) return null;
+  // context の本文は、マーカーの後ろに続くインデントされた行まで
+  let end = marker.end + 1;
+  while (end < lines.length && !/^\S/.test(lines[end])) end++;
+  while (lines[end - 1].trim() === '') end--;
+  const stray = lines.slice(from, marker.start);
+  return {
+    lines: [...lines.slice(0, from), ...lines.slice(marker.start, end), ...stray, ...lines.slice(end)],
+    count: stray.filter(l => l.trim() !== '').length,
+  };
+}
+
+/**
  * config.yaml を冪等にマージする。
  *
  * マーカーは必ず `context: |` の**内側**に置き、マーカー間には kit の行だけを入れる。
@@ -468,6 +490,11 @@ function mergeConfig(original, language = null) {
   }
 
   // --- context マーカーブロック ---
+  const lifted = liftStrayKeys(lines);
+  if (lifted) {
+    lines = lifted.lines;
+    notes.push(`context に入り込んでいた設定を外へ移動(${lifted.count} 行)`);
+  }
   const marker = findMarkerRange(lines);
   const kitLineSet = new Set([...CONTEXT_LINES, ...RETIRED_CONTEXT_LINES]);
   if (marker && marker.indent === '' && lines.slice(marker.start + 1, marker.end).some(l => /^context:\s*\|[-+]?\s*$/.test(l))) {
@@ -475,7 +502,11 @@ function mergeConfig(original, language = null) {
     const inner = lines.slice(marker.start + 1, marker.end);
     const ctxIdx = inner.findIndex(l => /^context:\s*\|[-+]?\s*$/.test(l));
     const before = inner.slice(0, ctxIdx);                       // マーカーと context: の間(通常は空)
-    const body = inner.slice(ctxIdx + 1);
+    // context の本文は、インデントのない行の手前まで。以降は独立した設定なので、手を加えず context の後ろに置く
+    const rest = inner.slice(ctxIdx + 1);
+    const split = rest.findIndex(l => /^\S/.test(l));
+    const body = split === -1 ? rest : rest.slice(0, split);
+    const siblings = split === -1 ? [] : rest.slice(split);
     const indent = body.find(l => l.trim() !== '')?.match(/^\s*/)[0] || '  ';
     const foreign = body.filter(l => l.trim() !== '' && !kitLineSet.has(l.trim()));
     lines = [
@@ -484,11 +515,13 @@ function mergeConfig(original, language = null) {
       inner[ctxIdx],
       ...foreign,
       ...markerBlock(indent),
+      ...siblings,
       ...lines.slice(marker.end + 1),
     ];
+    const kept = foreign.length + siblings.filter(l => l.trim() !== '').length;
     notes.push(
       '旧形式のマーカーブロックを context の内側へ移行' +
-      (foreign.length ? `(kit 以外の ${foreign.length} 行を保持)` : '')
+      (kept ? `(kit 以外の ${kept} 行を保持)` : '')
     );
   } else if (marker) {
     // 新形式: マーカー間だけを kit の行に揃える。マーカー外の行には触らない

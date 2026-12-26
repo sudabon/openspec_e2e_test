@@ -7,7 +7,7 @@
 > **本書の位置づけ**: 初期構築(T1〜T9)の指示書として書かれ、その後の変更
 > (E2E ルートの自動判別、`--language` と init 前導入、config.yaml の context マージ修正、
 > `e2e-report.mjs` の `--max-age` と終了コード、CI ゲートの `working-directory`、OpenSpec V2 への対応)を反映して
-> 現行仕様(v0.3.0)に揃えてある。構築後はファイル内容の原本は `payload/` と各実ファイルを正とし、
+> 現行仕様(v0.3.1)に揃えてある。構築後はファイル内容の原本は `payload/` と各実ファイルを正とし、
 > 付録は参照用とする。
 
 ---
@@ -83,7 +83,7 @@ T9 の設計書 `docs/pr-review-codex-fix-e2e-design.md` は本リポジトリ�
 3. `openspec schema --help` を実行し、fork / validate / which 相当のサブコマンドが
    存在することを確認(なければ §2-4 に従い読み替え方針を決めてから進む)。
 4. `package.json` を作成:
-   - `"name": "openspec-e2e-kit"`, `"version": "0.3.0"`, `"type": "module"`
+   - `"name": "openspec-e2e-kit"`, `"version": "0.3.1"`, `"type": "module"`
    - `"bin": { "openspec-e2e-kit": "./install.mjs" }`
    - `"scripts": { "test": "bash test/selftest.sh" }`
    - dependencies は**空**にすること(インストーラは Node 標準ライブラリのみで書く)
@@ -219,6 +219,10 @@ Node 標準ライブラリのみで実装する。仕様:
      マーカー内の `context: |` 以降で kit の2行と一致しない非空行は「kit 以外の行」として保持し、
      kit のマーカーブロックの前に置く。「旧形式のマーカーブロックを context の内側へ移行(kit 以外の N 行を保持)」と出す。
      (旧形式では context に後から追記した行がマーカー内に入り、update のたびに消えていた)
+     マーカー内のインデントのない行から後ろは context に属さない独立した設定(OpenSpec 2.x が書く
+     `skillsScope:` など)なので、空行も含めてそのまま context の後ろに置く。
+   - v0.2.0〜v0.3.0 はその設定を `context: |` とマーカーの間に押し込み、YAML として読めない config を作っていた。
+     この形を見つけたら context の後ろへ出し、「context に入り込んでいた設定を外へ移動(N 行)」と出す。
    - config.yaml 自体が無ければ新規作成する。形は次のとおり(`--language` 指定時は context の先頭に3行を足す):
 
      ```yaml
@@ -294,7 +298,11 @@ Node 標準ライブラリのみで実装する。仕様:
    - (l) 旧形式(トップレベルのマーカーが `context: |` ごと囲む形)の config.yaml を新形式へ移行し、
      マーカー内にあった kit 以外の行(`Language:`)を保持し、kit の行が重複しないこと。
      移行後にマーカー外へ追記してから update しても config.yaml が変化しないこと。
-     `openspec instructions test-plan` に kit の行と保持した行の両方が届くこと(openspec が無ければ skip)
+     `openspec instructions test-plan` に kit の行と保持した行の両方が届くこと(openspec が無ければ skip)。
+     マーカー内にある独立した設定(`skillsScope:`、入れ子や空行を含む `rules:`)を context の外に保つこと、
+     以前の移行で壊れた config を直すことを、config.yaml の全文比較で確かめる。
+     実際の `openspec init --scope project` を挟んでも change が `spec-driven-e2e` で作られること
+     (`--scope` の無い openspec では skip)
    - (m) `openspec init` より前に `--language Japanese` で導入すると Language の3行が context に書かれ、
      未初期化を検出して `--language` なしの init を案内すること。その後の
      `openspec init --tools claude --no-animation` が成功し、schema と Language が保持され、
@@ -319,7 +327,7 @@ Node 標準ライブラリのみで実装する。仕様:
 3. `npm test` が通ること。
 
 **完了条件**: `npm test` が exit 0 で、(a)〜(r) の各 assert 結果が出力に表示される
-(現行: OpenSpec 2.4.2 で PASS 186 / FAIL 0。openspec CLI が無い環境や 1.x では、対応しない部分が skip になる)。
+(現行: OpenSpec 2.4.2 で PASS 194 / FAIL 0。openspec CLI が無い環境や 1.x では、対応しない部分が skip になる)。
 
 ### T8: reusable workflow と README
 
