@@ -6,8 +6,8 @@
 
 > **本書の位置づけ**: 初期構築(T1〜T9)の指示書として書かれ、その後の変更
 > (E2E ルートの自動判別、`--language` と init 前導入、config.yaml の context マージ修正、
-> `e2e-report.mjs` の `--max-age` と終了コード、CI ゲートの `working-directory`)を反映して
-> 現行仕様(v0.2.0)に揃えてある。構築後はファイル内容の原本は `payload/` と各実ファイルを正とし、
+> `e2e-report.mjs` の `--max-age` と終了コード、CI ゲートの `working-directory`、OpenSpec V2 への対応)を反映して
+> 現行仕様(v0.3.0)に揃えてある。構築後はファイル内容の原本は `payload/` と各実ファイルを正とし、
 > 付録は参照用とする。
 
 ---
@@ -24,7 +24,7 @@
 この統合をプロジェクトごとに手作業で仕込むのは負担なので、本リポジトリを
 「1コマンドで導入・更新できる kit」にする。設計方針:
 
-- **openspec のカスタムスキーマ機構を使う**(生成物 `.claude/commands/opsx/` 等は
+- **openspec のカスタムスキーマ機構を使う**(OpenSpec が生成するスキル `openspec-*` は
   `openspec update` で上書きされるため、絶対にカスタマイズ対象にしない)
 - 配布物は `payload/` に原本を置き、`install.mjs` が対象リポジトリへ冪等コピーする
 - CI ゲートは reusable workflow として本リポジトリに置き、対象リポジトリは呼び出すだけ
@@ -54,8 +54,8 @@ openspec_e2e_test/
 ├── payload/                         # 配布物の原本
 │   ├── openspec/
 │   │   └── schemas/spec-driven-e2e/ # カスタムスキーマ(schema.yaml + templates/)
-│   ├── .claude/
-│   │   └── skills/e2e-conventions/SKILL.md
+│   ├── .agents/
+│   │   └── skills/e2e-conventions/SKILL.md  # 導入時に .claude/skills からリンクする(T6)
 │   ├── scripts/
 │   │   ├── e2e-report.mjs
 │   │   └── check-test-plan.sh
@@ -65,6 +65,7 @@ openspec_e2e_test/
 │   └── openspec-e2e-gate.yml        # reusable workflow (workflow_call)
 └── test/
     ├── fixtures/sample-results.json # e2e-report.mjs のセルフテスト用
+    ├── fixtures/deny-symlink.mjs    # リンクを作れない環境の再現用
     └── selftest.sh                  # npm test から呼ぶ
 ```
 
@@ -77,12 +78,12 @@ T9 の設計書 `docs/pr-review-codex-fix-e2e-design.md` は本リポジトリ�
 
 1. `node --version`(20 以上)を確認。
 2. openspec CLI を確認: `openspec --version`。未導入なら `npm i -g @fission-ai/openspec`
-   (現行のセルフテストは 1.13.1 で検証。`openspec init --tools <tool> --no-animation` と
+   (現行のセルフテストは 2.4.2 と 1.17.0 で検証。`openspec init --tools <tool> --no-animation` と
    `--language` の挙動に依存する)。
 3. `openspec schema --help` を実行し、fork / validate / which 相当のサブコマンドが
    存在することを確認(なければ §2-4 に従い読み替え方針を決めてから進む)。
 4. `package.json` を作成:
-   - `"name": "openspec-e2e-kit"`, `"version": "0.2.0"`, `"type": "module"`
+   - `"name": "openspec-e2e-kit"`, `"version": "0.3.0"`, `"type": "module"`
    - `"bin": { "openspec-e2e-kit": "./install.mjs" }`
    - `"scripts": { "test": "bash test/selftest.sh" }`
    - dependencies は**空**にすること(インストーラは Node 標準ライブラリのみで書く)
@@ -95,25 +96,30 @@ T9 の設計書 `docs/pr-review-codex-fix-e2e-design.md` は本リポジトリ�
 test-plan アーティファクトを追加する。fork はプロジェクト文脈で動くため、
 一時ディレクトリに openspec プロジェクトを作って作業する。
 
-1. `/tmp/schema-work` を作成し、その中で `openspec init` を実行
-   (非対話フラグがあれば使う。対話が必要なら最小構成の `openspec/` を手で作ってよい)。
+1. `/tmp/schema-work` を作成し、その中で `openspec init --tools none --no-animation .` を実行する。
 2. `openspec schema fork spec-driven spec-driven-e2e` を実行し、
    `openspec/schemas/spec-driven-e2e/`(schema.yaml + templates/)が生成されることを確認。
-3. **生成された schema.yaml の実際の書式に合わせて**、次の意味の変更を加える:
-   - アーティファクト `test-plan` を追加(生成物 `test-plan.md`、依存 `specs`)
-   - `tasks` アーティファクトの依存に `test-plan` を追加
+3. 生成された schema.yaml に、次の4点**だけ**を加える。上流の指示文は書き換えない
+   (書き換えると、上流が変わったときに追従漏れを機械的に見つけられなくなる):
+   - 先頭の `description` を
+     `Spec-driven workflow with E2E test planning - proposal → specs → design → test-plan → tasks` にする
+   - `tasks` の直前にアーティファクト `test-plan` を追加する(生成物 `test-plan.md`、依存 `specs`)。
+     再 fork のときは payload の現行の定義をそのまま使う
+   - `tasks` の `instruction` の末尾に **付録B** の指示文を追記する
+   - `tasks` の `requires` の末尾に `test-plan` を追加する
 4. `templates/test-plan.md` を新規作成 → 内容は **付録A**。
-5. fork された `templates/tasks.md`(相当のテンプレート)の末尾に **付録B** の指示を追記。
+5. `templates/tasks.md` を **付録B** のテンプレートに置き換える。ほかのテンプレートは変更しない。
 6. `openspec schema validate spec-driven-e2e` が通ることを確認。
 7. 完成した `openspec/schemas/spec-driven-e2e/` 一式を本リポジトリの
-   `payload/openspec/schemas/spec-driven-e2e/` へコピーする。
+   `payload/openspec/schemas/spec-driven-e2e/` へコピーし、`test/selftest.sh` の
+   `OPENSPEC_BASE_VERSION` を fork 元の CLI のバージョンに合わせる。
 
 **完了条件**: validate が通ったスキーマ一式が payload に入っている。
 schema.yaml の diff(fork 直後 → 変更後)を最終レポートに含めること。
 
-### T3: e2e-conventions スキル(payload/.claude/skills/)
+### T3: e2e-conventions スキル(payload/.agents/skills/)
 
-`payload/.claude/skills/e2e-conventions/SKILL.md` を **付録C** の内容で作成する。
+`payload/.agents/skills/e2e-conventions/SKILL.md` を **付録C** の内容で作成する。
 一字一句このままでよい(改善提案があれば実施せず、最終レポートで提案すること)。
 ファイル内の `tests/e2e/` は導入時に実際の E2E ルートへ置換される(T6)。
 
@@ -176,6 +182,20 @@ Node 標準ライブラリのみで実装する。仕様:
    - `playwright.config.example.ts` は特別扱い: リポジトリ内のどこにも `playwright.config.*` が
      無ければ `playwright.config.ts` として配置、あれば `.example.ts` のまま配置。
    - `.sh` は payload 側の実行ビットを引き継いで配置する。
+   - `e2e-conventions` スキルは実体を `.agents/skills/` に置き、`.claude/skills/e2e-conventions` をそこへの
+     相対リンクにする。コピーの前後で `.claude` 側の状態を調べ、次のように扱う:
+
+     | `.claude/skills/e2e-conventions` の状態 | 動作 |
+     |---|---|
+     | 存在しない | リンクを作る |
+     | 実体のパスが `.agents` 側と同じ(`.claude/skills` 自体がリンクの場合を含む) | 何もしない |
+     | 実体があり、`.agents` 側にはない(v0.2.0 までの配置) | 内容を変えずに `.agents` 側へ移し、リンクを作る |
+     | 両方に実体があり、ファイル構成と内容が同じ | リンクに置き換える |
+     | 両方に実体があり、異なる | 両方に diff と skip(`--force` で上書き)を適用し、それでも異なれば警告する |
+     | 別の場所を指すリンク、またはディレクトリでない | 触らずに警告する |
+
+     リンクを作れない環境ではコピーを置き、kit が `.agents` 側を更新したときはコピーも合わせて更新する。
+     リンクは一意な作業ディレクトリに作ってから移し、利用者のファイルを消さない。kit が配布していないファイルは `--force` でも削除しない。
 4. `openspec/config.yaml` のマージ(冪等):
    - `schema:` キーが無ければ `schema: spec-driven-e2e` を先頭に追加。
      値が `spec-driven`(`openspec init` の既定値)なら `spec-driven-e2e` に書き換え、
@@ -184,10 +204,14 @@ Node 標準ライブラリのみで実装する。仕様:
      優先されるため、既定値を変えても進行中の change は影響を受けない)。
      それ以外の値(例: `quality-driven`)は変更せず警告し、change 単位の指定方法
      `openspec new change <name> --schema spec-driven-e2e` を添える。
+   - トップレベルの `presets:` に要素があれば、新しい change がプリセットのスキーマを使うことと、
+     `--schema spec-driven-e2e` の指定方法を警告する。プリセットの中身は読まず、`presets:` は変更しない。
    - kit の context 行(付録Gの2行)は、マーカー `# --- openspec-e2e-kit ---` 〜 `# --- /openspec-e2e-kit ---`
      で囲んで `context: |` の**内側**に置く(マーカー行も context のインデントに揃える)。
      update ではマーカー間だけを kit の行に揃え、マーカー外の行(`Language:` や他ツールの行)には触らない。
      マーカー間に kit 以外の行が紛れていたら、消さずにマーカーの直前へ退避する。
+     過去の版が書いた kit の行は `RETIRED_CONTEXT_LINES` に持ち、退避せずに捨てる
+     (付録Gの行を変えるときは、変更前の行をここへ加える。加えないと新旧の行が並ぶ)。
    - 既存 config に `context:` が無ければ、末尾に `context: |` + マーカーブロックを追加する。
      `context: |` があれば、その literal block の末尾に同じインデントで追記する。
      `context:` が literal block 以外の形なら変更せず警告する。
@@ -205,7 +229,7 @@ Node 標準ライブラリのみで実装する。仕様:
        All artifacts must be written in <lang>.
        Keep OpenSpec structural headings and SHALL/MUST keywords in English.
        # --- openspec-e2e-kit ---
-       E2Eテスト: Playwright。実装規約は .claude/skills/e2e-conventions/SKILL.md に従う。
+       E2Eテスト: Playwright。実装規約は .agents/skills/e2e-conventions/SKILL.md に従う。
        テストには必ず @<change-id> と @TP-NNN タグを付ける。
        # --- /openspec-e2e-kit ---
      ```
@@ -233,7 +257,15 @@ Node 標準ライブラリのみで実装する。仕様:
    タグに TP-001〜TP-003 を含む)。**可能なら実際に最小の Playwright プロジェクトを
    `/tmp` に作って本物の JSON 出力を採取し、それを整形して使うこと**(構造の正確性が目的)。
    採取した場合、e2e-report.mjs のパース処理(付録D)を実構造に合わせて修正してよい。
-2. `test/selftest.sh` を作成。内容(破壊的操作は `/tmp` 配下のサンドボックスに限定する):
+2. `test/selftest.sh` を作成。破壊的操作は `/tmp` 配下のサンドボックスに限定し、`HOME` も隔離する。
+   OpenSpec 2.1 以降の `openspec init` は既定で `~/.agents/skills` にスキルを書き、
+   `~/.local/share/openspec` にプロジェクトを登録するため、隔離しないと開発者の環境を書き換える。
+   - `HOME` を `/tmp/kit-home.XXXXXX` にし、終了時に削除する
+   - `CLAUDE_CONFIG_DIR`、`CODEX_HOME`、`XDG_CONFIG_HOME`、`XDG_DATA_HOME`、`XDG_STATE_HOME` を外す
+   - `OPENSPEC_TELEMETRY=0`、`OPENSPEC_NO_UPDATE_CHECK=1` を設定する
+   - 隔離した `HOME` で `openspec --version` が動かなければ、skip にせず理由を示して失敗させる
+
+   内容:
    - (a) `/tmp/kit-sandbox` を作り直し、最小の openspec プロジェクト構造
      (`schema: spec-driven` の config.yaml を含む)を用意
    - (b) `node install.mjs install --target /tmp/kit-sandbox` を実行
@@ -245,7 +277,9 @@ Node 標準ライブラリのみで実装する。仕様:
    - (f) `test/fixtures/sample-results.json` と架空の test-plan.md を使って
      `e2e-report.mjs` を実行し、結果表に pass/fail/フレークが出ること、
      欠落 TP-ID の警告が出ること、終了コード(0/1/2/3)の分離、
-     `--max-age` の fresh / stale / `stats` なし / 未指定 の4系統を assert
+     `--max-age` の fresh / stale / `stats` なし / 未指定 の4系統を assert。
+     あわせて、payload のファイルが `.gitignore` に掛かっていないことを assert
+     (`npx github:` は git の内容を配るため、掛かると配布物から黙って抜ける)
    - (g) `--dry-run` が書き込みゼロで実行予定一覧を出し exit 0 で終わること
    - (h) 既存ファイルがある対象での差分ハンドリング(diff 表示と skip、skip 一覧、
      `--force` での上書き、既存 `playwright.config.ts` を上書きせず `.example.ts` で配置)
@@ -265,12 +299,27 @@ Node 標準ライブラリのみで実装する。仕様:
      未初期化を検出して `--language` なしの init を案内すること。その後の
      `openspec init --tools claude --no-animation` が成功し、schema と Language が保持され、
      instructions に両方届き、init 後の update が「変更はありません」になること(openspec が無ければ skip)。
+     init の書き込み先が隔離した `HOME` かサンドボックスの中にあること。
      既存 config.yaml に `--language` を指定すると警告のみであること
    - (n) no-op の update で `.openspec-e2e-kit.json` のハッシュが変化しないこと
+   - (o) `openspec instructions --json` で `spec-driven` と `spec-driven-e2e` を比べ、proposal / specs / design が
+     完全一致し、tasks の指示文が上流の文面で始まること。CLI が `OPENSPEC_BASE_VERSION` と同じなら不一致を失敗、
+     それ以外なら警告にする。tasks の指示とテンプレートに E2E タスクの配置規則が含まれること
+     (openspec が無ければ skip)
+   - (p) 一時 git リポジトリで `check-test-plan.sh` を実行し、openspec の差分なし・アーカイブのみ・
+     アーカイブと同時の書き換え・進行中の change との混在・test-plan.md なし・タグなし・両方あり・
+     存在しない ref の8通りで、終了コードと表示が正しいこと
+   - (q) スキルの配置と移行が T6-3 の表どおりに動くこと。リンクを作れない環境は
+     `test/fixtures/deny-symlink.mjs` をプリロードして再現する。旧配置からの移行で config.yaml の kit 行が
+     1行だけになること。`openspec init --scope project` → `update --force` → `init --scope global` の後も
+     実体とリンクが残ること(openspec が無い、または `--scope` が無い 1.x では skip)
+   - (r) `presets:` に要素があるときだけ警告し、`presets:` の内容を変えないこと。プリセットをリンクした
+     プロジェクトで `--schema spec-driven-e2e` の change に test-plan が現れること
+     (openspec が無い、または `preset` が無いバージョンでは skip)
 3. `npm test` が通ること。
 
-**完了条件**: `npm test` が exit 0 で、(a)〜(n) の各 assert 結果が出力に表示される
-(現行: PASS 103 / FAIL 0。openspec CLI が無い環境では連携部分が skip になる)。
+**完了条件**: `npm test` が exit 0 で、(a)〜(r) の各 assert 結果が出力に表示される
+(現行: OpenSpec 2.4.2 で PASS 186 / FAIL 0。openspec CLI が無い環境や 1.x では、対応しない部分が skip になる)。
 
 ### T8: reusable workflow と README
 
@@ -286,7 +335,10 @@ Node 標準ライブラリのみで実装する。仕様:
    - 導入: `npx github:<org>/openspec_e2e_test`(org 名は git remote から取得。
      remote 未設定ならプレースホルダのままにし、最終レポートで指摘)。
      `openspec init` の前後どちらでも導入できること。前に入れる場合は `--language` を kit 側で指定し、
-     init には付けないこと(config.yaml が既にあると `init --language` はエラーになる)
+     init には付けないこと(config.yaml が既にあると `init --language` はエラーになる)。
+     OpenSpec 2.1 以降の init は既定でスキルをホームに入れること、リポジトリに含めるなら `--scope project`
+   - v0.2.0 以前からの更新手順(`update` でスキルを移行してコミット → `update --force` → 記入・編集した
+     ファイルを `git checkout` で戻す)
    - 更新: `npx github:<org>/openspec_e2e_test update`。usage 行(`--e2e-root` / `--language` を含む)
    - E2E ルートの自動判別(優先順、配置先と中身の両方に反映されること、複数設定時の扱い、
      ルートが変わったとき古い場所は自動削除しないこと)
@@ -329,7 +381,7 @@ Node 標準ライブラリのみで実装する。仕様:
       config.yaml マージ(旧形式移行 / `--language`)・スタンプ不変 のセルフテスト含む)
 - [ ] `node install.mjs --dry-run --target /tmp/any` が書き込みゼロで動作一覧を出す
 - [ ] payload のスキーマが `openspec schema validate` を通過している
-- [ ] `.claude/commands/` や `.claude/skills/openspec-*` など **openspec 生成物を一切含まない**
+- [ ] `.agents/skills/openspec-*` や `.claude/skills/openspec-*` など **openspec 生成物を一切含まない**
 - [ ] package.json に外部 dependencies がない
 - [ ] README だけ読めば第三者が導入できる
 - [ ] 導入済みの対象で `update` を2回実行しても `git status --porcelain` が空(config.yaml・スタンプとも差分なし)
@@ -379,17 +431,42 @@ E2E で検証可能な観点に翻訳したものである。受け入れ基準�
 - すべての実装テストに `@<change-id>` と `@TP-NNN` を付与すること
 ````
 
-## 付録B: templates/tasks.md への追記内容
+## 付録B: tasks に加える E2E の指示
 
-````markdown
-## E2Eテスト実装タスク(必須)
-- test-plan.md の各 TP-ID に対して、対応する E2E 実装タスクを 1:1 で列挙すること
-- 各タスクには TP-ID とタグ名(@<change-id>, @TP-NNN)を明記すること
-- E2E 実装タスクの前に、必要なシード fixture の追加タスクを置くこと
-- 実装規約は .claude/skills/e2e-conventions/SKILL.md に従うこと
+schema.yaml の `tasks` の `instruction` の末尾に、空行を1つ挟んで追記する指示文:
+
+````text
+E2E tasks (from test-plan.md):
+- For every TP-ID in test-plan.md, write exactly one E2E implementation task
+  as a checkbox. Its description MUST name the TP-ID and the test tags
+  (`@<change-id>` and `@TP-NNN`), and state that the tagged test passes.
+- Put that task inside the task group that implements the behavior it
+  verifies. Do NOT collect E2E tasks into a group of their own.
+- When a TP-ID spans several groups, put its task in
+  the last group that completes the behavior.
+- When the test needs a new seed fixture, put the task that adds the fixture
+  before it in the same group.
+- Follow .agents/skills/e2e-conventions/SKILL.md for how to write the tests.
 ````
 
-## 付録C: payload/.claude/skills/e2e-conventions/SKILL.md
+`templates/tasks.md`:
+
+````markdown
+# Tasks
+
+## 1. <!-- Task Group Name -->
+
+- [ ] 1.1 <!-- Task description -->
+- [ ] 1.2 <!-- Task description -->
+
+## 2. <!-- Task Group Name -->
+
+- [ ] 2.1 <!-- Task description -->
+- [ ] 2.2 <!-- シード fixture の追加(E2E に必要な場合。使う E2E タスクより前に置く) -->
+- [ ] 2.3 <!-- E2E: test-plan.md の TP-ID を1つ実装し、@<change-id> @TP-NNN タグ付きテストが通ることを確認する。振る舞いを実装するグループの中に、TP-ID と 1:1 で置く -->
+````
+
+## 付録C: payload/.agents/skills/e2e-conventions/SKILL.md
 
 ````markdown
 ---
@@ -487,8 +564,16 @@ if (missing.length) {
 set -euo pipefail
 # openspec/changes/ に差分がある PR で test-plan.md とタグ付きテストの存在を検証
 base="${1:-origin/main}"
-ids=$(git diff --name-only "$base"...HEAD -- 'openspec/changes/**' \
-  | grep -v '/archive/' | cut -d/ -f3 | sort -u)
+# アーカイブの除外に grep -v を使うと、残る行が無いとき 1 を返して pipefail で落ちるため sed を使う
+changed=$(git diff --name-only "$base"...HEAD -- 'openspec/changes/**' \
+  | sed '/\/archive\//d' | cut -d/ -f3 | sort -u)
+
+# アーカイブと同時に大きく書き換えると、git は移動ではなく削除と追加として報告する。
+# 移動前の ID が残るので、作業ツリーに現存する change だけを対象にする
+ids=""
+for id in $changed; do
+  if [ -d "openspec/changes/$id" ]; then ids="$ids $id"; fi
+done
 [ -z "$ids" ] && { echo "openspec change の差分なし。skip"; exit 0; }
 
 fail=0
@@ -526,7 +611,7 @@ export default defineConfig({
 ## 付録G: config.yaml に追記する context ブロックの中身(マーカー間の2行)
 
 ```
-E2Eテスト: Playwright。実装規約は .claude/skills/e2e-conventions/SKILL.md に従う。
+E2Eテスト: Playwright。実装規約は .agents/skills/e2e-conventions/SKILL.md に従う。
 テストには必ず @<change-id> と @TP-NNN タグを付ける。
 ```
 
@@ -535,7 +620,7 @@ E2Eテスト: Playwright。実装規約は .claude/skills/e2e-conventions/SKILL.
 ```yaml
 context: |
   # --- openspec-e2e-kit ---
-  E2Eテスト: Playwright。実装規約は .claude/skills/e2e-conventions/SKILL.md に従う。
+  E2Eテスト: Playwright。実装規約は .agents/skills/e2e-conventions/SKILL.md に従う。
   テストには必ず @<change-id> と @TP-NNN タグを付ける。
   # --- /openspec-e2e-kit ---
 ```

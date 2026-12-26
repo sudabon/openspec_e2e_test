@@ -19,4 +19,4 @@ test-plan.md の「前提(fixture)」列に書いた fixture 名は、必ずこ�
   シードAPIを用意できない外部依存や、API では作れない異常状態(壊れたレコード等)に限って使う。
 
 どちらの方式でも、fixture は各テストの前に**べき等に**状態を作り直し、テスト間で状態を
-共有しないこと(順序依存の禁止は `.claude/skills/e2e-conventions/SKILL.md` を参照)。
+共有しないこと(順序依存の禁止は `.agents/skills/e2e-conventions/SKILL.md` を参照)。
