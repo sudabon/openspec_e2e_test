@@ -905,6 +905,90 @@ else
   assert_linked "$sk" "グローバルへ切り替えた後もスキルとリンクが残る"
 fi
 
+# スキルの外を指す相対リンク: 移すと参照先が変わるので、同じ場所を指すように書き換える
+skill_with_links() {
+  skill_legacy "$1"
+  mkdir -p "$1/docs" "$1/$SKILL_LINK/refs"
+  echo CUSTOM > "$1/.claude/skills/custom.md"; echo DOC > "$1/docs/rule.md"; echo IN > "$1/$SKILL_LINK/refs/in.md"
+  rm "$1/$SKILL_LINK/SKILL.md"
+  ln -s ../custom.md "$1/$SKILL_LINK/SKILL.md"
+  ln -s ../../custom.md "$1/$SKILL_LINK/refs/custom.md"
+  ln -s ../missing.md "$1/$SKILL_LINK/missing.md"
+  ln -s ../../../docs "$1/$SKILL_LINK/docs"
+  ln -s refs/in.md "$1/$SKILL_LINK/in.md"
+}
+# assert_entries <dir> <expected> <label>  ディレクトリ直下の名前(空白区切り)が期待と一致すること
+assert_entries() {
+  local names
+  names="$(ls -A "$1" | tr '\n' ' ')"
+  if [ "$names" = "$2 " ]; then ok "$3"; else ng "$3 ($names)"; fi
+}
+sk="/tmp/kit-skill-rellink"; skill_with_links "$sk"
+sk_before="$(tree_hash "$sk")"
+sk_out="$(node "$KIT_ROOT/install.mjs" update --dry-run --target "$sk" 2>&1)"
+if [ "$sk_before" = "$(tree_hash "$sk")" ]; then ok "相対リンクを含む移行の dry-run は何も変更しない"; else ng "相対リンクを含む移行の dry-run で変化した"; fi
+assert_contains "relink  $SKILL_LINK/SKILL.md" "$sk_out" "dry-run がリンクの書き換え予定を表示する"
+sk_out="$(node "$KIT_ROOT/install.mjs" update --target "$sk" 2>&1)"
+assert_linked "$sk" "相対リンクを含むスキルも新しい配置になる"
+if [ "$(cat "$sk/$SKILL/SKILL.md" "$sk/$SKILL/refs/custom.md" "$sk/.claude/skills/custom.md" | tr '\n' ' ')" = "CUSTOM CUSTOM CUSTOM " ]; then
+  ok "スキルの外を指す相対リンクが、移行後も元のファイルを指す"
+else
+  ng "移行で相対リンクの参照先が変わった ($(readlink "$sk/$SKILL/SKILL.md") / $(readlink "$sk/$SKILL/refs/custom.md"))"
+fi
+if [ "$(readlink "$sk/$SKILL/missing.md")" = "../../../.claude/skills/missing.md" ]; then ok "参照先の無い相対リンクも、指す場所を保つ"; else ng "参照先の無いリンクの指す場所が変わった ($(readlink "$sk/$SKILL/missing.md"))"; fi
+if [ "$(readlink "$sk/$SKILL/docs") $(readlink "$sk/$SKILL/in.md")" = "../../../docs refs/in.md" ]; then ok "移しても参照先が変わらないリンクは書き換えない"; else ng "書き換え不要のリンクを変えた"; fi
+assert_entries "$sk/.agents/skills" "e2e-conventions" "移行で .agents/skills に余分なファイルを作らない"
+assert_entries "$sk/.claude/skills" "custom.md e2e-conventions" "移行で .claude/skills に作業用のファイルを残さない"
+assert_contains "- $SKILL/SKILL.md" "$sk_out" "リンク先でカスタマイズしたスキルが skip の一覧に載る"
+sk_out="$(node "$KIT_ROOT/install.mjs" update --target "$sk" 2>&1)"
+assert_contains "変更はありません" "$sk_out" "相対リンクを含む移行後の update は変更なし"
+
+# 書き換えるリンクを作れない環境では、参照先を変えてしまうので移行しない
+sk="/tmp/kit-skill-rellink-deny"; skill_with_links "$sk"
+sk_before="$(tree_hash "$sk/.claude")"
+sk_out="$(node --import "$KIT_ROOT/test/fixtures/deny-symlink.mjs" "$KIT_ROOT/install.mjs" update --target "$sk" 2>&1)"
+sk_rc=$?
+if [ "$sk_rc" -eq 0 ] && [ "$sk_before" = "$(tree_hash "$sk/.claude")" ] && [ ! -e "$sk/.agents/skills/custom.md" ]; then
+  ok "リンクを書き換えられない環境では、元のスキルを動かさない"
+else
+  ng "リンクを書き換えられない環境で元のスキルが変わった (exit $sk_rc)"
+fi
+assert_contains "$SKILL_LINK には、移すと参照先が変わるリンクがあり" "$sk_out" "移行しなかった理由を警告する"
+
+# dry-run の予告(リンクの作成と、食い違いの警告)が実行結果と一致すること
+skill_result() {
+  sed -n -e 's/^  link    .*/link/p' -e 's/^  スキル: .* へのリンクとして作成$/link/p' -e 's/^⚠ .* の内容が異なるため.*/conflict/p'
+}
+# assert_dry_run_matches <期待: link / conflict> <label> [オプション...]
+assert_dry_run_matches() {
+  local expected="$1" label="$2" before dry real; shift 2
+  before="$(tree_hash "$sk")"
+  dry="$(node "$KIT_ROOT/install.mjs" update --dry-run "$@" --target "$sk" 2>&1 | skill_result)"
+  if [ "$before" != "$(tree_hash "$sk")" ]; then ng "$label: dry-run でファイルが変化した"; fi
+  real="$(node "$KIT_ROOT/install.mjs" update "$@" --target "$sk" 2>&1 | skill_result)"
+  if [ "$dry" = "$expected" ] && [ "$real" = "$expected" ]; then ok "$label"; else ng "$label (dry-run: $dry / 実行: $real / 期待: $expected)"; fi
+}
+# 両方に同じ内容の実体がある状態
+skill_both() { skill_legacy "$1"; mkdir -p "$1/.agents/skills"; cp -R "$1/$SKILL_LINK" "$1/$SKILL"; }
+for sk in /tmp/kit-skill-dry-force /tmp/kit-skill-dry-noforce; do
+  skill_both "$sk"; echo a >> "$sk/$SKILL_LINK/SKILL.md"; echo b >> "$sk/$SKILL/SKILL.md"
+done
+sk="/tmp/kit-skill-dry-force"
+assert_dry_run_matches link "--force で食い違いが解消するとき、dry-run がリンクの作成を予告する" --force
+sk="/tmp/kit-skill-dry-noforce"
+assert_dry_run_matches conflict "--force なしで食い違いが残るとき、dry-run も警告する"
+sk="/tmp/kit-skill-dry-extra"; skill_both "$sk"
+echo mine > "$sk/$SKILL_LINK/mine.md"
+assert_dry_run_matches conflict "kit 以外のファイルがあれば、--force の dry-run も警告する" --force
+sk="/tmp/kit-skill-dry-symlink"; skill_both "$sk"
+mv "$sk/$SKILL_LINK/SKILL.md" "$sk/.claude/skills/custom.md"; ln -s ../custom.md "$sk/$SKILL_LINK/SKILL.md"
+assert_dry_run_matches conflict "スキルのファイルがリンクなら、--force の dry-run も警告する" --force
+sk="/tmp/kit-skill-dry-missing"; skill_both "$sk"
+rm "$sk/$SKILL/SKILL.md"
+assert_dry_run_matches link "欠けたファイルの作成で内容が揃うとき、dry-run がリンクの作成を予告する"
+sk="/tmp/kit-skill-dry-root"; skill_both "$sk"
+assert_dry_run_matches link "同じ内容のコピーを更新するとき、dry-run がリンクの作成を予告する" --force --e2e-root qa/e2e
+
 # ------------------------------------------------------------------ (r)
 step "(r) プリセットがリンクされていれば、kit のスキーマが使われないことを警告する"
 PRESET_WARNING="プリセットがリンクされています"

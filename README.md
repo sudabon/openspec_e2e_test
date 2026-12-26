@@ -74,7 +74,7 @@ git checkout -- tests/e2e/fixtures/README.md
 
 # 4. スキーマを確認してコミットする
 openspec schema validate spec-driven-e2e
-git add -A && git commit -m "openspec-e2e-kit: 0.3.1 へ更新"
+git add -A && git commit -m "openspec-e2e-kit: 0.3.2 へ更新"
 ```
 
 `.agents/` や `.claude/` を `.gitignore` に入れているリポジトリでは、`git add -A` で移行先のスキルが追加されず、
@@ -155,11 +155,13 @@ OpenSpec 2.0 以降と同じく、実体を `.agents/skills/` に1つだけ置�
 `openspec update` や、OpenSpec のスキルをグローバルへ切り替える操作をしても、どちらも残る。
 
 v0.2.0 までは `.claude/skills/e2e-conventions/` に実体を置いていた。`update` を実行すると、編集した内容を保ったまま
-`.agents/skills/` へ移し、元の場所をリンクに置き換える。次の場合はリンクに置き換えず、警告を表示する。
+`.agents/skills/` へ移し、元の場所をリンクに置き換える。スキルの外を指す相対リンクは、移した後も同じ場所を指すように
+書き換える。次の場合はリンクに置き換えず、警告を表示する。
 
 - `.claude/skills/` と `.agents/skills/` の両方に、内容の異なる `e2e-conventions` がある
   (`--force` を付けると両方を kit の内容で上書きし、ほかのファイルがなければリンクにする)
 - `.claude/skills/e2e-conventions` が別の場所を指すリンクになっている
+- 書き換えの必要な相対リンクがスキルにあり、リンクを作れない環境で実行している
 
 リンクを作れない環境では、`.claude/skills/e2e-conventions/` に同じ内容のコピーを置く。
 Windows でコミット済みのリンクを正しくチェックアウトするには、OpenSpec 自身のリンクと同じく、
