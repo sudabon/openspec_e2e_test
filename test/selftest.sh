@@ -449,6 +449,115 @@ else
   skip "openspec CLI が無いため移行後の instructions 検証を省略"
 fi
 
+# OpenSpec 2.x の init --scope project は skillsScope: を最後のキーの直後、つまり旧形式のマーカーの中に書く
+keys="/tmp/kit-legacy-keys"
+# assert_config <expected-file> <label>  config.yaml の全文が期待と一致すること
+assert_config() {
+  local d
+  if d="$(diff "$1" "$keys/openspec/config.yaml")"; then ok "$2"; else ng "$2"; printf '%s\n' "$d" | sed 's/^/    | /'; fi
+}
+rm -rf "$keys"; mkdir -p "$keys/openspec/specs"; git -C "$keys" init -q
+cat > "$keys/openspec/config.yaml" <<'EOF'
+schema: spec-driven-e2e
+
+# --- openspec-e2e-kit ---
+context: |
+  E2Eテスト: Playwright。実装規約は .claude/skills/e2e-conventions/SKILL.md に従う。
+  テストには必ず @<change-id> と @TP-NNN タグを付ける。
+  Language: Japanese
+skillsScope: project
+rules:
+  proposal:
+    - |
+      1行目
+
+      3行目
+
+# --- /openspec-e2e-kit ---
+# 末尾のコメント
+EOF
+cat > "$keys/expected.yaml" <<'EOF'
+schema: spec-driven-e2e
+
+context: |
+  Language: Japanese
+  # --- openspec-e2e-kit ---
+  E2Eテスト: Playwright。実装規約は .agents/skills/e2e-conventions/SKILL.md に従う。
+  テストには必ず @<change-id> と @TP-NNN タグを付ける。
+  # --- /openspec-e2e-kit ---
+skillsScope: project
+rules:
+  proposal:
+    - |
+      1行目
+
+      3行目
+
+# 末尾のコメント
+EOF
+node "$KIT_ROOT/install.mjs" update --target "$keys" >/dev/null 2>&1
+assert_config "$keys/expected.yaml" "旧形式のマーカー内にある独立した設定(skillsScope / rules)を context の外に保持する"
+keys_out="$(node "$KIT_ROOT/install.mjs" update --target "$keys" 2>&1)"
+assert_contains "変更はありません" "$keys_out" "独立した設定を外へ出した後の update は変更なし"
+
+# 0.2.0〜0.3.0 の移行が、独立した設定を context: | の直後に押し込んで壊した config
+cat > "$keys/openspec/config.yaml" <<'EOF'
+schema: spec-driven-e2e
+
+context: |
+  Language: Japanese
+skillsScope: project
+  # --- openspec-e2e-kit ---
+  E2Eテスト: Playwright。実装規約は .agents/skills/e2e-conventions/SKILL.md に従う。
+  テストには必ず @<change-id> と @TP-NNN タグを付ける。
+  # --- /openspec-e2e-kit ---
+  他ツールが追記した行
+
+# 末尾のコメント
+EOF
+cat > "$keys/expected.yaml" <<'EOF'
+schema: spec-driven-e2e
+
+context: |
+  Language: Japanese
+  # --- openspec-e2e-kit ---
+  E2Eテスト: Playwright。実装規約は .agents/skills/e2e-conventions/SKILL.md に従う。
+  テストには必ず @<change-id> と @TP-NNN タグを付ける。
+  # --- /openspec-e2e-kit ---
+  他ツールが追記した行
+skillsScope: project
+
+# 末尾のコメント
+EOF
+keys_out="$(node "$KIT_ROOT/install.mjs" update --target "$keys" 2>&1)"
+assert_config "$keys/expected.yaml" "以前の移行で壊れた config.yaml を update で直す"
+assert_contains "context に入り込んでいた設定を外へ移動" "$keys_out" "壊れた config.yaml を直したことを報告する"
+keys_out="$(node "$KIT_ROOT/install.mjs" update --target "$keys" 2>&1)"
+assert_contains "変更はありません" "$keys_out" "直した後の update は変更なし"
+
+if [ -z "$openspec_version" ]; then
+  skip "openspec CLI が無いため、OpenSpec が書いた skillsScope との共存の検証を省略"
+elif ! openspec init --help 2>&1 | grep -q -- '--scope'; then
+  skip "この openspec ($openspec_version) に --scope が無いため、OpenSpec が書いた skillsScope との共存の検証を省略"
+else
+  cat > "$keys/openspec/config.yaml" <<'EOF'
+schema: spec-driven-e2e
+
+# --- openspec-e2e-kit ---
+context: |
+  E2Eテスト: Playwright。実装規約は .claude/skills/e2e-conventions/SKILL.md に従う。
+  テストには必ず @<change-id> と @TP-NNN タグを付ける。
+# --- /openspec-e2e-kit ---
+EOF
+  (cd "$keys" && openspec init --tools claude --scope project --force --no-animation . >/dev/null 2>&1)
+  assert_grep "skillsScope: project" "$keys/openspec/config.yaml" "openspec init --scope project が skillsScope を書く"
+  node "$KIT_ROOT/install.mjs" update --target "$keys" >/dev/null 2>&1
+  (cd "$keys" && openspec new change keys-check >/dev/null 2>&1)
+  assert_grep "schema: spec-driven-e2e" "$keys/openspec/changes/keys-check/.openspec.yaml" "skillsScope があっても、移行後の change が spec-driven-e2e で作られる"
+  keys_out="$(cd "$keys" && openspec instructions test-plan --change keys-check 2>&1)"
+  assert_contains ".agents/skills/e2e-conventions/SKILL.md" "$keys_out" "skillsScope があっても、kit の context が届く"
+fi
+
 # ------------------------------------------------------------------ (m)
 step "(m) openspec init より前に --language 付きで導入する"
 preinit="/tmp/kit-preinit-sandbox"

@@ -74,7 +74,7 @@ git checkout -- tests/e2e/fixtures/README.md
 
 # 4. スキーマを確認してコミットする
 openspec schema validate spec-driven-e2e
-git add -A && git commit -m "openspec-e2e-kit: 0.3.0 へ更新"
+git add -A && git commit -m "openspec-e2e-kit: 0.3.1 へ更新"
 ```
 
 `.agents/` や `.claude/` を `.gitignore` に入れているリポジトリでは、`git add -A` で移行先のスキルが追加されず、
@@ -181,6 +181,11 @@ context: |
 
 v0.1.0 は `context: |` ごとトップレベルのマーカーで囲んでいたため、その context に後から追記した行が
 update のたびに消えていた。旧形式を見つけた場合は、kit 以外の行を保持したまま上の形へ移行する。
+
+旧形式のリポジトリで `openspec init --scope project` を実行すると、`skillsScope: project` がマーカーの中に入る。
+v0.2.0〜v0.3.0 の `update` は、この行を `context: |` の直後に移して config.yaml を壊していた。
+壊れていてもエラーは出ず、新しい change が `spec-driven` で作られて `test-plan` が抜ける。
+v0.3.1 以降の `update` は `skillsScope` などの独立した設定を context の外に保ち、壊れた config.yaml も直す。
 
 ### `scripts/e2e-report.mjs` の終了コード
 
