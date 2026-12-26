@@ -19,6 +19,8 @@ node_modules/
 .codex/
 .claude/
 .agents/
+# 配布物の原本は除外しない
+!payload/.agents/
 
 # Cursor
 .cursorrules
