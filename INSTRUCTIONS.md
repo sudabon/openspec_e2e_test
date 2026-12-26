@@ -7,7 +7,7 @@
 > **本書の位置づけ**: 初期構築(T1〜T9)の指示書として書かれ、その後の変更
 > (E2E ルートの自動判別、`--language` と init 前導入、config.yaml の context マージ修正、
 > `e2e-report.mjs` の `--max-age` と終了コード、CI ゲートの `working-directory`、OpenSpec V2 への対応)を反映して
-> 現行仕様(v0.3.1)に揃えてある。構築後はファイル内容の原本は `payload/` と各実ファイルを正とし、
+> 現行仕様(v0.3.2)に揃えてある。構築後はファイル内容の原本は `payload/` と各実ファイルを正とし、
 > 付録は参照用とする。
 
 ---
@@ -83,7 +83,7 @@ T9 の設計書 `docs/pr-review-codex-fix-e2e-design.md` は本リポジトリ�
 3. `openspec schema --help` を実行し、fork / validate / which 相当のサブコマンドが
    存在することを確認(なければ §2-4 に従い読み替え方針を決めてから進む)。
 4. `package.json` を作成:
-   - `"name": "openspec-e2e-kit"`, `"version": "0.3.1"`, `"type": "module"`
+   - `"name": "openspec-e2e-kit"`, `"version": "0.3.2"`, `"type": "module"`
    - `"bin": { "openspec-e2e-kit": "./install.mjs" }`
    - `"scripts": { "test": "bash test/selftest.sh" }`
    - dependencies は**空**にすること(インストーラは Node 標準ライブラリのみで書く)
@@ -179,6 +179,7 @@ Node 標準ライブラリのみで実装する。仕様:
    - target に同一内容のファイルがある → skip(サイレント)
    - target に**異なる内容**のファイルがある → unified diff を表示して skip。
      `--force` 時のみ上書き。skip したファイルは最後に一覧表示。
+     上書きするファイルがリンクなら、リンク先には書き込まず、リンクを通常のファイルに置き換える。
    - `playwright.config.example.ts` は特別扱い: リポジトリ内のどこにも `playwright.config.*` が
      無ければ `playwright.config.ts` として配置、あれば `.example.ts` のまま配置。
    - `.sh` は payload 側の実行ビットを引き継いで配置する。
@@ -196,6 +197,9 @@ Node 標準ライブラリのみで実装する。仕様:
 
      リンクを作れない環境ではコピーを置き、kit が `.agents` 側を更新したときはコピーも合わせて更新する。
      リンクは一意な作業ディレクトリに作ってから移し、利用者のファイルを消さない。kit が配布していないファイルは `--force` でも削除しない。
+     旧配置から移すとき、スキルの外を指す相対リンクは参照先が変わるので、移した後も同じ場所を指すように書き換える。
+     リンクを作れない環境では移さず、両方に異なる実体がある場合と同じ扱いにして理由を警告する。
+     dry-run では、書き込む予定の内容を反映した状態で判定し、リンクの作成と警告の予告を実行結果に合わせる。
 4. `openspec/config.yaml` のマージ(冪等):
    - `schema:` キーが無ければ `schema: spec-driven-e2e` を先頭に追加。
      値が `spec-driven`(`openspec init` の既定値)なら `spec-driven-e2e` に書き換え、
@@ -320,14 +324,16 @@ Node 標準ライブラリのみで実装する。仕様:
    - (q) スキルの配置と移行が T6-3 の表どおりに動くこと。リンクを作れない環境は
      `test/fixtures/deny-symlink.mjs` をプリロードして再現する。旧配置からの移行で config.yaml の kit 行が
      1行だけになること。`openspec init --scope project` → `update --force` → `init --scope global` の後も
-     実体とリンクが残ること(openspec が無い、または `--scope` が無い 1.x では skip)
+     実体とリンクが残ること(openspec が無い、または `--scope` が無い 1.x では skip)。
+     スキルの外を指す相対リンクが、移行後も同じ場所を指すこと。`--force` がリンク先のファイルを上書きしないこと。`--dry-run` が予告するリンクの作成と警告が、
+     同じオプションで実行した結果と一致すること
    - (r) `presets:` に要素があるときだけ警告し、`presets:` の内容を変えないこと。プリセットをリンクした
      プロジェクトで `--schema spec-driven-e2e` の change に test-plan が現れること
      (openspec が無い、または `preset` が無いバージョンでは skip)
 3. `npm test` が通ること。
 
 **完了条件**: `npm test` が exit 0 で、(a)〜(r) の各 assert 結果が出力に表示される
-(現行: OpenSpec 2.4.2 で PASS 194 / FAIL 0。openspec CLI が無い環境や 1.x では、対応しない部分が skip になる)。
+(現行: OpenSpec 2.4.2 で PASS 220 / FAIL 0。openspec CLI が無い環境や 1.x では、対応しない部分が skip になる)。
 
 ### T8: reusable workflow と README
 
