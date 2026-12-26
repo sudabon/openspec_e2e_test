@@ -3,7 +3,7 @@
 // Node 標準ライブラリのみで実装する(外部依存を持たせない)。
 import {
   readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, lstatSync, existsSync, chmodSync,
-  symlinkSync, readlinkSync, realpathSync, renameSync, rmSync, cpSync,
+  symlinkSync, readlinkSync, realpathSync, renameSync, rmSync, cpSync, mkdtempSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -296,27 +296,35 @@ function skillState(target) {
 }
 
 /**
- * .claude 側を .agents 側へのリンクにする(state は absent か copy)。
- * リンクを作れない環境では内容のコピーを置く。既に同じ内容のコピーがあれば何もしない。
+ * .claude 側を .agents 側へのリンクにする。リンクを作れない環境では内容のコピーを置く。
+ * @param {'absent'|'copy'|'stale'} state stale は、kit が .agents 側だけを更新して古くなったコピー
  * @returns {string|null} 行った操作。変更がなければ null
  */
 function linkSkill(target, state) {
   const dir = join(target, SKILL_DIR);
   const link = join(target, SKILL_LINK);
-  mkdirSync(dirname(link), { recursive: true });
-  // 作れることを確かめてから既存のコピーを消せるよう、別名で作って置き換える
-  const temp = `${link}.kit-tmp`;
-  rmSync(temp, { force: true });
+  const parent = dirname(link);
+  mkdirSync(parent, { recursive: true });
+  // 作れることを確かめてから既存のコピーを消せるよう、一意な作業ディレクトリに作って移す
+  const work = mkdtempSync(join(parent, '.e2e-conventions-'));
+  const temp = join(work, 'link');
   try {
-    symlinkSync(relative(realpathSync(dirname(link)), realpathSync(dir)), temp, 'dir');
-  } catch {
-    if (state === 'copy') return null;
-    cpSync(dir, link, { recursive: true });
-    return `${SKILL_LINK} に ${SKILL_DIR} のコピーを作成(この環境ではリンクを作れないため)`;
+    try {
+      // リンク先は、移した後の場所(parent)から見た相対パス
+      symlinkSync(relative(realpathSync(parent), realpathSync(dir)), temp, 'dir');
+    } catch {
+      if (state === 'copy') return null;
+      cpSync(dir, link, { recursive: true });
+      return state === 'stale'
+        ? `${SKILL_LINK} のコピーを ${SKILL_DIR} に合わせて更新`
+        : `${SKILL_LINK} に ${SKILL_DIR} のコピーを作成(この環境ではリンクを作れないため)`;
+    }
+    if (state !== 'absent') rmSync(link, { recursive: true });
+    renameSync(temp, link);
+    return `${SKILL_LINK} を ${SKILL_DIR} へのリンクとして作成`;
+  } finally {
+    rmSync(work, { recursive: true, force: true });
   }
-  if (state === 'copy') rmSync(link, { recursive: true });
-  renameSync(temp, link);
-  return `${SKILL_LINK} を ${SKILL_DIR} へのリンクとして作成`;
 }
 
 // ---------------------------------------------------------------- unified diff
@@ -707,10 +715,13 @@ async function main() {
   }
 
   // 4. .claude 側をリンクにする。コピー処理で状態が変わるため調べ直す
-  const skillAfter = opts.dryRun ? skillBefore : skillState(opts.target);
+  let skillAfter = opts.dryRun ? skillBefore : skillState(opts.target);
+  // 更新前に同じ内容だったコピーとの食い違いは、kit が .agents 側を更新して生じたもの。
+  // 利用者の編集は含まれないので、警告せずに追随させる
+  if (skillBefore === 'copy' && skillAfter === 'conflict') skillAfter = 'stale';
   if (opts.dryRun) {
     if (['absent', 'legacy', 'copy'].includes(skillAfter)) planned.push(`link    ${SKILL_LINK} → ${SKILL_DIR}`);
-  } else if (skillAfter === 'absent' || skillAfter === 'copy') {
+  } else if (['absent', 'copy', 'stale'].includes(skillAfter)) {
     const note = linkSkill(opts.target, skillAfter);
     if (note) skillNotes.push(note);
   }

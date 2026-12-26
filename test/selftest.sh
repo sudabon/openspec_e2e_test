@@ -676,10 +676,32 @@ fi
 sk_out="$(node --import "$KIT_ROOT/test/fixtures/deny-symlink.mjs" "$KIT_ROOT/install.mjs" update --target "$sk" 2>&1)"
 assert_contains "変更はありません" "$sk_out" "リンクを作れない環境でも2回目は「変更はありません」と報告する"
 
+# assert_copy_synced <e2eRoot> <label>  両方が同じ内容で、指定した E2E ルートに書き換わっていること
+assert_copy_synced() {
+  if cmp -s "$sk/$SKILL_LINK/SKILL.md" "$sk/$SKILL/SKILL.md" && grep -qF "$1/pages/" "$sk/$SKILL_LINK/SKILL.md" \
+    && ! grep -qF "tests/e2e" "$sk/$SKILL_LINK/SKILL.md"; then ok "$2"; else ng "$2"; fi
+}
+sk_out="$(node --import "$KIT_ROOT/test/fixtures/deny-symlink.mjs" "$KIT_ROOT/install.mjs" update --force --e2e-root qa/e2e --target "$sk" 2>&1)"
+assert_copy_synced qa/e2e "リンクを作れない環境で E2E ルートを変えても、コピーと実体の内容が揃う"
+if printf '%s' "$sk_out" | grep -qF "内容が異なる"; then ng "kit 自身が更新したコピーを食い違いとして警告した"; else ok "kit 自身が更新したコピーを食い違いとして警告しない"; fi
+
 sk_out="$(node "$KIT_ROOT/install.mjs" update --dry-run --target "$sk" 2>&1)"
 assert_contains "link    $SKILL_LINK → $SKILL" "$sk_out" "コピーをリンクに置き換える予定を dry-run が表示する"
 node "$KIT_ROOT/install.mjs" update --target "$sk" >/dev/null 2>&1
 assert_linked "$sk" "リンクを作れるようになったら、同じ内容のコピーをリンクに置き換える"
+
+sk="/tmp/kit-skill-relink"; skill_target "$sk"
+node --import "$KIT_ROOT/test/fixtures/deny-symlink.mjs" "$KIT_ROOT/install.mjs" --target "$sk" >/dev/null 2>&1
+node "$KIT_ROOT/install.mjs" update --force --e2e-root qa/e2e --target "$sk" >/dev/null 2>&1
+assert_linked "$sk" "コピーの更新とリンクへの置き換えが同時に起きてもリンクになる"
+assert_copy_synced qa/e2e "置き換えたリンクから更新後の内容を読める"
+
+sk="/tmp/kit-skill-tmpname"; skill_target "$sk"
+mkdir -p "$sk/.claude/skills"; echo mine > "$sk/$SKILL_LINK.kit-tmp"
+node "$KIT_ROOT/install.mjs" --target "$sk" >/dev/null 2>&1
+assert_linked "$sk" "一時ファイルに似た名前のファイルがあってもリンクを作る"
+if [ "$(cat "$sk/$SKILL_LINK.kit-tmp" 2>/dev/null)" = "mine" ]; then ok "利用者が置いた e2e-conventions.kit-tmp を消さない"; else ng "利用者が置いた e2e-conventions.kit-tmp を消した"; fi
+if [ "$(ls -A "$sk/.claude/skills" | tr '\n' ' ')" = "e2e-conventions e2e-conventions.kit-tmp " ]; then ok "作業用の一時ファイルを残さない"; else ng "作業用の一時ファイルが残った: $(ls -A "$sk/.claude/skills" | tr '\n' ' ')"; fi
 
 sk="/tmp/kit-skill-shared"; skill_target "$sk"
 mkdir -p "$sk/.agents/skills" "$sk/.claude"; ln -s ../.agents/skills "$sk/.claude/skills"

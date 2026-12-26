@@ -194,7 +194,8 @@ Node 標準ライブラリのみで実装する。仕様:
      | 両方に実体があり、異なる | 両方に diff と skip(`--force` で上書き)を適用し、それでも異なれば警告する |
      | 別の場所を指すリンク、またはディレクトリでない | 触らずに警告する |
 
-     リンクを作れない環境ではコピーを置く。kit が配布していないファイルは `--force` でも削除しない。
+     リンクを作れない環境ではコピーを置き、kit が `.agents` 側を更新したときはコピーも合わせて更新する。
+     リンクは一意な作業ディレクトリに作ってから移し、利用者のファイルを消さない。kit が配布していないファイルは `--force` でも削除しない。
 4. `openspec/config.yaml` のマージ(冪等):
    - `schema:` キーが無ければ `schema: spec-driven-e2e` を先頭に追加。
      値が `spec-driven`(`openspec init` の既定値)なら `spec-driven-e2e` に書き換え、
@@ -318,7 +319,7 @@ Node 標準ライブラリのみで実装する。仕様:
 3. `npm test` が通ること。
 
 **完了条件**: `npm test` が exit 0 で、(a)〜(r) の各 assert 結果が出力に表示される
-(現行: OpenSpec 2.4.2 で PASS 179 / FAIL 0。openspec CLI が無い環境や 1.x では、対応しない部分が skip になる)。
+(現行: OpenSpec 2.4.2 で PASS 186 / FAIL 0。openspec CLI が無い環境や 1.x では、対応しない部分が skip になる)。
 
 ### T8: reusable workflow と README
 

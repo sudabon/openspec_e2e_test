@@ -26,6 +26,17 @@
 - **THEN** `.claude/skills/e2e-conventions/SKILL.md` は同じ内容の通常ファイルとして作られる
 - **AND** 終了コードは 0 になる
 
+#### Scenario: コピーで導入した環境で更新する
+- **GIVEN** リンクを作れない環境で、`.claude/skills/e2e-conventions/` に同じ内容のコピーが置かれているリポジトリ
+- **WHEN** `update --force` で `.agents/skills/e2e-conventions/` の内容が変わる
+- **THEN** `.claude/skills/e2e-conventions/` の内容も同じになる
+- **AND** 内容が食い違っているという警告は表示されない
+
+#### Scenario: 似た名前のファイルがある
+- **GIVEN** 利用者が `.claude/skills/` に `e2e-conventions` で始まる名前の別のファイルを置いたリポジトリ
+- **WHEN** `install` を実行する
+- **THEN** そのファイルは変更も削除もされない
+
 #### Scenario: 2つのスキルディレクトリが同じ場所を指している
 - **GIVEN** `.claude/skills` 自体が `.agents/skills` へのリンクになっているリポジトリ
 - **WHEN** `install` を実行する
