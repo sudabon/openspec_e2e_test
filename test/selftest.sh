@@ -943,6 +943,22 @@ assert_contains "- $SKILL/SKILL.md" "$sk_out" "リンク先でカスタマイズ
 sk_out="$(node "$KIT_ROOT/install.mjs" update --target "$sk" 2>&1)"
 assert_contains "変更はありません" "$sk_out" "相対リンクを含む移行後の update は変更なし"
 
+# --force は、リンクになっているファイルを通常のファイルに置き換え、リンク先の利用者のファイルには書き込まない
+# assert_replaced <link> <kit file> <user file> <label>
+assert_replaced() {
+  if [ -f "$1" ] && [ ! -L "$1" ] && cmp -s "$1" "$2" && [ "$(cat "$3")" = "CUSTOM" ]; then ok "$4"; else ng "$4 ($(ls -ld "$1") / $(head -1 "$3"))"; fi
+}
+sk_out="$(node "$KIT_ROOT/install.mjs" update --force --dry-run --target "$sk" 2>&1)"
+assert_contains "overwrite $SKILL/SKILL.md(リンクを通常のファイルに置き換え)" "$sk_out" "--force の dry-run が、リンクを置き換える予定を表示する"
+mv "$sk/scripts/check-test-plan.sh" "$sk/kit-gate.sh"; echo CUSTOM > "$sk/docs/gate.sh"; ln -s ../docs/gate.sh "$sk/scripts/check-test-plan.sh"
+node "$KIT_ROOT/install.mjs" update --force --target "$sk" >/dev/null 2>&1
+assert_replaced "$sk/$SKILL/SKILL.md" "$KIT_SKILL" "$sk/.claude/skills/custom.md" "移行後の --force がリンク先のファイルを上書きしない"
+assert_replaced "$sk/scripts/check-test-plan.sh" "$sk/kit-gate.sh" "$sk/docs/gate.sh" "スキル以外のファイルでも、--force がリンク先を上書きしない"
+if [ -x "$sk/scripts/check-test-plan.sh" ]; then ok "リンクから置き換えたスクリプトに実行権限が付く"; else ng "リンクから置き換えたスクリプトに実行権限が無い"; fi
+sk="/tmp/kit-skill-rellink-force"; skill_with_links "$sk"
+node "$KIT_ROOT/install.mjs" update --force --target "$sk" >/dev/null 2>&1
+assert_replaced "$sk/$SKILL/SKILL.md" "$KIT_SKILL" "$sk/.claude/skills/custom.md" "移行と同時の --force がリンク先のファイルを上書きしない"
+
 # 書き換えるリンクを作れない環境では、参照先を変えてしまうので移行しない
 sk="/tmp/kit-skill-rellink-deny"; skill_with_links "$sk"
 sk_before="$(tree_hash "$sk/.claude")"
@@ -981,8 +997,13 @@ sk="/tmp/kit-skill-dry-extra"; skill_both "$sk"
 echo mine > "$sk/$SKILL_LINK/mine.md"
 assert_dry_run_matches conflict "kit 以外のファイルがあれば、--force の dry-run も警告する" --force
 sk="/tmp/kit-skill-dry-symlink"; skill_both "$sk"
-mv "$sk/$SKILL_LINK/SKILL.md" "$sk/.claude/skills/custom.md"; ln -s ../custom.md "$sk/$SKILL_LINK/SKILL.md"
-assert_dry_run_matches conflict "スキルのファイルがリンクなら、--force の dry-run も警告する" --force
+echo CUSTOM > "$sk/.claude/skills/custom.md"; rm "$sk/$SKILL_LINK/SKILL.md"; ln -s ../custom.md "$sk/$SKILL_LINK/SKILL.md"
+assert_dry_run_matches conflict "スキルのファイルがリンクなら、--force なしの dry-run も警告する"
+assert_dry_run_matches link "--force でリンクが通常のファイルになって揃うとき、dry-run がリンクの作成を予告する" --force
+if [ "$(cat "$sk/.claude/skills/custom.md")" = "CUSTOM" ]; then ok "両方に実体があるときの --force もリンク先を上書きしない"; else ng "両方に実体があるときの --force がリンク先を上書きした"; fi
+sk="/tmp/kit-skill-dry-dangling"; skill_both "$sk"
+rm "$sk/$SKILL_LINK/SKILL.md"; ln -s ../missing.md "$sk/$SKILL_LINK/SKILL.md"
+assert_dry_run_matches conflict "参照先の無いリンクがあるとき、dry-run の予告が実行結果と一致する" --force
 sk="/tmp/kit-skill-dry-missing"; skill_both "$sk"
 rm "$sk/$SKILL/SKILL.md"
 assert_dry_run_matches link "欠けたファイルの作成で内容が揃うとき、dry-run がリンクの作成を予告する"

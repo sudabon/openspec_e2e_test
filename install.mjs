@@ -277,7 +277,9 @@ function readTree(dir, pending) {
     return entries.every(entry => {
       const rel = join(sub, entry.name);
       if (entry.isDirectory()) return walk(rel);
-      if (!entry.isFile()) return false;
+      // --force で上書きするリンクは通常のファイルになる。参照先の無いリンクは、内容を書いてもリンクのまま
+      const replaced = tree.has(rel) && existsSync(join(dir, rel));
+      if (!entry.isFile() && !replaced) return false;
       if (!tree.has(rel)) tree.set(rel, readFileSync(join(dir, rel)));
       return true;
     });
@@ -828,11 +830,14 @@ async function main() {
     if (existing.equals(content)) return; // 同一内容 → サイレント skip
 
     if (opts.force) {
-      planned.push(`overwrite ${destRel}`);
+      // リンク先は利用者のファイルかもしれないので書き込まず、リンクの方を通常のファイルに置き換える
+      const isLink = lstatSync(current).isSymbolicLink();
+      planned.push(`overwrite ${destRel}${isLink ? '(リンクを通常のファイルに置き換え)' : ''}`);
       overwritten.push(destRel);
       if (opts.dryRun) {
         pending.set(dest, content);
       } else {
+        if (isLink) rmSync(dest);
         writeFileSync(dest, content);
         if (destRel.endsWith('.sh')) applyExecBit(src, dest);
       }

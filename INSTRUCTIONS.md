@@ -179,6 +179,7 @@ Node 標準ライブラリのみで実装する。仕様:
    - target に同一内容のファイルがある → skip(サイレント)
    - target に**異なる内容**のファイルがある → unified diff を表示して skip。
      `--force` 時のみ上書き。skip したファイルは最後に一覧表示。
+     上書きするファイルがリンクなら、リンク先には書き込まず、リンクを通常のファイルに置き換える。
    - `playwright.config.example.ts` は特別扱い: リポジトリ内のどこにも `playwright.config.*` が
      無ければ `playwright.config.ts` として配置、あれば `.example.ts` のまま配置。
    - `.sh` は payload 側の実行ビットを引き継いで配置する。
@@ -324,7 +325,7 @@ Node 標準ライブラリのみで実装する。仕様:
      `test/fixtures/deny-symlink.mjs` をプリロードして再現する。旧配置からの移行で config.yaml の kit 行が
      1行だけになること。`openspec init --scope project` → `update --force` → `init --scope global` の後も
      実体とリンクが残ること(openspec が無い、または `--scope` が無い 1.x では skip)。
-     スキルの外を指す相対リンクが、移行後も同じ場所を指すこと。`--dry-run` が予告するリンクの作成と警告が、
+     スキルの外を指す相対リンクが、移行後も同じ場所を指すこと。`--force` がリンク先のファイルを上書きしないこと。`--dry-run` が予告するリンクの作成と警告が、
      同じオプションで実行した結果と一致すること
    - (r) `presets:` に要素があるときだけ警告し、`presets:` の内容を変えないこと。プリセットをリンクした
      プロジェクトで `--schema spec-driven-e2e` の change に test-plan が現れること
@@ -332,7 +333,7 @@ Node 標準ライブラリのみで実装する。仕様:
 3. `npm test` が通ること。
 
 **完了条件**: `npm test` が exit 0 で、(a)〜(r) の各 assert 結果が出力に表示される
-(現行: OpenSpec 2.4.2 で PASS 212 / FAIL 0。openspec CLI が無い環境や 1.x では、対応しない部分が skip になる)。
+(現行: OpenSpec 2.4.2 で PASS 220 / FAIL 0。openspec CLI が無い環境や 1.x では、対応しない部分が skip になる)。
 
 ### T8: reusable workflow と README
 

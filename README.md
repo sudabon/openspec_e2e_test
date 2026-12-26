@@ -58,6 +58,7 @@ usage: openspec-e2e-kit [install|update] [--force] [--dry-run] [--target <dir>] 
 
 `update` は内容の異なるファイルを上書きしないので、新しいスキーマと CI ゲートの修正を取り込むには `--force` が要る。
 `--force` は、記入済みの `fixtures/README.md` や編集したスキルも kit の内容で上書きする。
+リンクになっているファイルは通常のファイルに置き換え、リンク先のファイルは変更しない。
 git で戻せるように、作業内容をコミットしてから次の順で実行する。
 
 ```bash
